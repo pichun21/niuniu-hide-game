@@ -533,6 +533,22 @@
   .lv.locked{background:#f6f1ed;color:#c9bab1;box-shadow:none;cursor:default}
   .lv.locked:active{transform:none}
   @media (max-width:380px){.map-grid{gap:6px}.lv{font-size:14px;border-radius:13px}}
+  .map-foot{padding:0 2px 16px}
+  .map-foot button{width:100%;font-size:13px}
+  #transferModal{z-index:30}
+  .transfer-box{text-align:left;max-height:90svh;overflow-y:auto}
+  .transfer-box h2{text-align:center}
+  .transfer-box p{text-align:center}
+  .tf-step{font-size:13px;color:#6f625b;line-height:1.6;margin:14px 0 8px}
+  .tf-step b{color:#574941}
+  .transfer-box .primary{width:100%}
+  #tfInput{width:100%;box-sizing:border-box;border:1px solid #e6d8ce;border-radius:14px;padding:10px;font:13px/1.4 ui-monospace,monospace;background:#fffaf6;color:#4d3f37;resize:vertical;margin-bottom:8px;word-break:break-all}
+  .tf-sep{display:flex;align-items:center;gap:8px;margin:18px 0 10px;font-size:12px;color:#a3928a}
+  .tf-sep::before,.tf-sep::after{content:"";flex:1;height:1px;background:#eee1d8}
+  .tf-row{display:flex;align-items:center;gap:6px;font-size:14px;color:#574941}
+  .tf-row input{width:76px;border:1px solid #e6d8ce;border-radius:12px;padding:9px 8px;font-size:16px;text-align:center;background:#fffaf6;color:#4d3f37}
+  .tf-row button{margin-left:auto}
+  .tf-note{font-size:11.5px!important;color:#a3928a!important;margin:8px 0 14px!important}
   .daily-info{font-size:12px;color:#8d7f77;margin:-4px 0 12px}
 </style>
 </head>
@@ -635,16 +651,32 @@
       <button class="secondary hint-btn" id="hintBtn">💡 提示 <span id="hintCount">3</span></button>
     </div>
   </div>
-  <div class="footer">🐾 妞妞遊戲室 · v3.42 · 500 關</div>
+  <div class="footer">🐾 妞妞遊戲室 · v3.43 · 500 關</div>
 </div>
 
 <div class="toast" id="toast"></div>
+<div class="modal" id="transferModal">
+  <div class="modalbox transfer-box">
+    <h2>🔄 轉移進度</h2>
+    <p>換瀏覽器或換手機時，把舊的進度帶過來。</p>
+    <div class="tf-step"><b>① 在舊的瀏覽器</b>按「複製我的進度碼」，再把進度碼傳給自己（LINE、備忘錄都可以）。</div>
+    <button class="primary" id="tfCopy">📤 複製我的進度碼</button>
+    <div class="tf-step"><b>② 在新的瀏覽器</b>把進度碼貼在下面，按「讀取進度」。</div>
+    <textarea id="tfInput" rows="3" placeholder="貼上進度碼（NIU1- 開頭）"></textarea>
+    <button class="primary" id="tfLoad">📥 讀取進度</button>
+    <div class="tf-sep"><span>舊的瀏覽器打不開了？</span></div>
+    <div class="tf-row"><span>直接從第</span><input id="tfLevel" type="number" inputmode="numeric" min="1"><span>關開始</span><button class="secondary" id="tfJump">開始</button></div>
+    <p class="tf-note">這個方式只會解鎖前面的關卡，不會帶入星星和最佳紀錄。</p>
+    <button class="secondary" id="tfClose" style="width:100%">關閉</button>
+  </div>
+</div>
 <div class="modal" id="mapModal">
   <div class="modalbox">
     <div class="map-head"><h2>🗺️ 關卡地圖</h2><button class="secondary map-close" id="mapClose">關閉</button></div>
     <div class="map-stats" id="mapStats"></div>
     <div class="map-tabs" id="mapTabs"></div>
     <div class="map-grid" id="mapGrid"></div>
+    <div class="map-foot"><button class="secondary" id="openTransfer">🔄 換瀏覽器／換裝置？轉移進度</button></div>
   </div>
 </div>
 
@@ -1773,6 +1805,89 @@
   document.getElementById("dailyBtn").onclick=()=>{ if(mode!=="daily") enterDaily(); else showToast("你正在玩今日題目 📅"); };
   document.getElementById("mapClose").onclick=()=>mapModal.classList.remove("show");
   mapModal.addEventListener("click",e=>{ if(e.target===mapModal) mapModal.classList.remove("show"); });
+
+  // ===== v3.43：轉移進度 =====
+  const transferModal=document.getElementById("transferModal");
+  const tfInput=document.getElementById("tfInput");
+  const tfLevel=document.getElementById("tfLevel");
+  function b64e(s){ return btoa(unescape(encodeURIComponent(s))); }
+  function b64d(s){ return decodeURIComponent(escape(atob(s))); }
+  function makeCode(){
+    const r={};
+    Object.keys(levelRecords).forEach(k=>{ const v=levelRecords[k]; if(v&&v.completed) r[k]=[v.bestTime|0, Number.isFinite(v.bestMistakes)?v.bestMistakes:3, Number.isFinite(v.bestHintsUsed)?v.bestHintsUsed:3]; });
+    const d={};
+    Object.keys(dailyRec.done||{}).forEach(k=>{ const v=dailyRec.done[k]; d[k]=[v.t|0,v.m|0,v.h|0]; });
+    return "NIU1-"+b64e(JSON.stringify({c:completedThrough,r,d}));
+  }
+  function applyCode(code){
+    code=String(code||"").replace(/\s+/g,"");
+    if(!code.startsWith("NIU1-")) throw new Error("bad");
+    const o=JSON.parse(b64d(code.slice(5)));
+    if(!o || !Number.isInteger(o.c) || o.c<0) throw new Error("bad");
+    completedThrough=Math.max(completedThrough, Math.min(o.c, levels.length));
+    Object.keys(o.r||{}).forEach(k=>{
+      const [t,m,h]=o.r[k], cur=levelRecords[k];
+      if(!cur || !cur.completed) levelRecords[k]={completed:true,bestTime:t,bestMistakes:m,bestHintsUsed:h,completedAt:Date.now()};
+      else { cur.bestTime=Math.min(cur.bestTime??t,t); cur.bestMistakes=Math.min(cur.bestMistakes??m,m); cur.bestHintsUsed=Math.min(cur.bestHintsUsed??h,h); }
+    });
+    Object.keys(o.d||{}).forEach(k=>{
+      const [t,m,h]=o.d[k], cur=dailyRec.done[k];
+      if(!cur || t<cur.t) dailyRec.done[k]={t,m,h};
+    });
+    try{
+      localStorage.setItem(RECORDS_KEY, JSON.stringify(levelRecords));
+      localStorage.setItem(DAILY_REC_KEY, JSON.stringify(dailyRec));
+      localStorage.setItem(TUTORIAL_KEY,"done");
+    }catch(e){}
+    return o.c;
+  }
+  function stopTutorialIfAny(){
+    if(tutorialActive){ tutorialActive=false; clearTutorialMarks(); tutorialGuide.classList.remove("show"); }
+  }
+  function jumpToFrontier(){
+    stopTutorialIfAny();
+    transferModal.classList.remove("show"); mapModal.classList.remove("show"); rulesModal.classList.remove("show");
+    enterJourney(Math.min(completedThrough, levels.length-1));
+    updateQuickRow();
+  }
+  document.getElementById("openTransfer").onclick=()=>{
+    tfInput.value=""; tfLevel.value=""; tfLevel.max=levels.length;
+    transferModal.classList.add("show");
+  };
+  document.getElementById("tfClose").onclick=()=>transferModal.classList.remove("show");
+  transferModal.addEventListener("click",e=>{ if(e.target===transferModal) transferModal.classList.remove("show"); });
+  document.getElementById("tfCopy").onclick=async()=>{
+    const code=makeCode();
+    tfInput.value=code;
+    let ok=false;
+    try{ await navigator.clipboard.writeText(code); ok=true; }catch(e){}
+    if(!ok){ try{ tfInput.focus(); tfInput.select(); ok=document.execCommand("copy"); }catch(e){} }
+    showToast(ok ? "已複製進度碼（已破 "+completedThrough+" 關）📋" : "請長按上面的進度碼手動複製");
+  };
+  document.getElementById("tfLoad").onclick=()=>{
+    try{
+      const c=applyCode(tfInput.value);
+      jumpToFrontier();
+      showToast("進度讀取成功！已破 "+c+" 關，從第 "+(currentLevel+1)+" 關繼續 🐾");
+    }catch(e){ showToast("進度碼看起來不對，請再確認一次 🙏"); }
+  };
+  document.getElementById("tfJump").onclick=()=>{
+    const n=parseInt(tfLevel.value,10);
+    if(!(n>=1 && n<=levels.length)){ showToast("請輸入 1～"+levels.length+" 的關卡數字"); return; }
+    completedThrough=Math.max(completedThrough,n-1);
+    try{ localStorage.setItem(TUTORIAL_KEY,"done"); }catch(e){}
+    stopTutorialIfAny();
+    transferModal.classList.remove("show"); mapModal.classList.remove("show"); rulesModal.classList.remove("show");
+    enterJourney(n-1); updateQuickRow();
+  };
+  // 第一次打開（還沒有任何進度）時，在規則視窗提示可以轉移進度
+  {
+    const tip=document.createElement("button");
+    tip.className="secondary"; tip.style.cssText="width:100%;margin-top:8px";
+    tip.textContent="🔄 在別的瀏覽器玩過？轉移進度";
+    tip.onclick=()=>document.getElementById("openTransfer").click();
+    document.getElementById("closeRules").after(tip);
+  }
   document.getElementById("resetBtn").onclick=reset;
   hintBtn.onclick=useHint;
   document.getElementById("playAgain").onclick=nextLevel;
